@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+*.manifest
+*.spec
+
+# Virtual Environment
+venv/
+ENV/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+*.cover
+
+# Data and Logs
+data/
+logs/
+*.db
+*.sqlite
+
+# Config
+config/*.yaml
+!config/settings.yaml.example
+
+# Environment
+.env
+.env.local
+
+# OS
+Thumbs.db
+.DS_Store

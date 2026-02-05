@@ -1,0 +1,182 @@
+openapi: 3.1.0
+info:
+  title: A股市场分析 CLI API
+  description: A股市场自动分析系统的命令行接口规范
+  version: 1.0.0
+
+servers:
+  - url: cli://localhost/stock-analysis
+    description: 本地命令行环境
+
+paths:
+  /collect:
+    post:
+      summary: 采集市场数据
+      description: 从 akshare 采集最近一个交易日的数据
+      operationId: collectData
+      parameters:
+        - name: date
+          in: query
+          description: 指定采集日期，默认最近交易日
+          schema:
+            type: string
+            format: date
+        - name: sources
+          in: query
+          description: 数据源类型，逗号分隔
+          schema:
+            type: string
+            enum: [market, stocks, funds, trades, all]
+            default: all
+      responses:
+        '200':
+          description: 采集完成
+          content:
+            text/plain:
+              example: |
+                [2026-02-05] 数据采集完成
+                - 大盘指数: 成功
+                - 个股数据: 成功 (4521只)
+                - 资金流向: 成功
+                - 龙虎榜: 成功 (45条)
+        '500':
+          description: 采集失败
+          content:
+            text/plain:
+              example: |
+                [ERROR] 资金流向数据采集失败: 网络超时
+                已采集: 大盘指数, 个股数据
+
+  /analyze:
+    post:
+      summary: 执行市场分析
+      description: 对已采集的数据进行分析，生成股票池
+      operationId: analyzeMarket
+      parameters:
+        - name: strategies
+          in: query
+          description: 分析策略
+          schema:
+            type: string
+            enum: [day_trade, short_term, all]
+            default: all
+        - name: output
+          in: query
+          description: 输出格式
+          schema:
+            type: string
+            enum: [json, human]
+            default: human
+      responses:
+        '200':
+          description: 分析完成
+          content:
+            application/json:
+              example: |
+                {
+                  "report_date": "2026-02-05",
+                  "day_trade_pool": {
+                    "count": 5,
+                    "stocks": [
+                      {
+                        "code": "600519.SH",
+                        "name": "贵州茅台",
+                        "reason": "放量突破30日均线",
+                        "buy_range": [1650, 1680],
+                        "stop_loss": 1600,
+                        "take_profit": 1800,
+                        "position": 30,
+                        "holding_days": 1,
+                        "risk": "medium",
+                        "success_prob": 65
+                      }
+                    ]
+                  },
+                  "short_term_pool": {
+                    "count": 3,
+                    "stocks": [...]
+                  }
+                }
+
+  /report:
+    post:
+      summary: 生成分析报告
+      description: 生成完整的日报，包括分析和操作建议
+      operationId: generateReport
+      parameters:
+        - name: format
+          in: query
+          description: 报告格式
+          schema:
+            type: string
+            enum: [markdown, json, all]
+            default: markdown
+        - name: include_review
+          in: query
+          description: 是否包含历史点评
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: 报告生成完成
+          content:
+            text/markdown:
+              example: |
+                # A股市场日报 - 2026-02-05
+
+                ## 大盘概况
+                ...
+
+                ## 隔日交易推荐
+                | 代码 | 名称 | 理由 | 买入区间 | 止损 | 止盈 |
+                |------|------|------|----------|------|------|
+                | 600519 | 贵州茅台 | 放量突破 | 1650-1680 | 1600 | 1800 |
+
+                ## 3-5日超短线推荐
+                ...
+
+                ## 历史点评
+                ...
+        '500':
+          description: 报告生成失败
+
+  /run:
+    post:
+      summary: 一键执行全部流程
+      description: 采集数据 -> 分析 -> 生成报告
+      operationId: runAll
+      parameters:
+        - name: date
+          in: query
+          description: 指定交易日
+          schema:
+            type: string
+            format: date
+        - name: output_format
+          in: query
+          description: 输出格式
+          schema:
+            type: string
+            enum: [markdown, json, all]
+            default: markdown
+      responses:
+        '200':
+          description: 全流程执行完成
+
+  /review:
+    get:
+      summary: 查看历史点评
+      description: 查看指定日期的操作建议点评
+      operationId: getReview
+      parameters:
+        - name: date
+          in: query
+          required: true
+          description: 被点评的日期
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: 点评详情
