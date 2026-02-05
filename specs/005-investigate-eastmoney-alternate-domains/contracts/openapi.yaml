@@ -1,0 +1,117 @@
+openapi: 3.0.0
+info:
+  title: Stock Analysis CLI - Collector API
+  description: Internal API contracts for Tencent data collector
+  version: 1.0.0
+
+paths:
+  /collector/tencent/indices:
+    get:
+      summary: Get major market indices
+      description: Fetch market indices (上证指数, 深证成指, 创业板, 科创50) from Tencent API
+      responses:
+        '200':
+          description: List of market indices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TencentIndex'
+        '500':
+          description: Failed to fetch data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /collector/tencent/stocks:
+    get:
+      summary: Get all A-share stocks
+      description: Fetch all A-share stock quotes in batches (max 800 per request)
+      parameters:
+        - name: batch_size
+          in: query
+          schema:
+            type: integer
+            default: 800
+            maximum: 800
+      responses:
+        '200':
+          description: List of stock quotes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TencentQuote'
+        '500':
+          description: Failed to fetch data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  schemas:
+    TencentIndex:
+      type: object
+      properties:
+        code:
+          type: string
+          example: "sh000001"
+        name:
+          type: string
+          example: "上证指数"
+        current:
+          type: number
+          format: float
+          example: 4075.92
+        change_pct:
+          type: number
+          format: float
+          example: 2.35
+
+    TencentQuote:
+      type: object
+      properties:
+        market:
+          type: string
+          enum: [sh, sz]
+          example: "sh"
+        code:
+          type: string
+          example: "600519"
+        name:
+          type: string
+          example: "贵州茅台"
+        price:
+          type: number
+          format: float
+          example: 1555.00
+        change_pct:
+          type: number
+          format: float
+          example: 2.35
+        volume:
+          type: integer
+          format: int64
+          example: 12345678
+        turnover:
+          type: number
+          format: float
+          example: 19234567.89
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Failed to fetch data from Tencent API"
+        source:
+          type: string
+          example: "qt.gtimg.cn"
+        fallback:
+          type: string
+          enum: [tencent, eastmoney, none]
+          example: "eastmoney"

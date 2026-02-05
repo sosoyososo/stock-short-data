@@ -1,5 +1,6 @@
 """
 大盘指数采集器
+使用腾讯财经API获取大盘指数数据
 """
 import logging
 from datetime import datetime
@@ -8,16 +9,18 @@ from typing import List, Optional
 from ..models.entities import MarketIndex
 from ..utils.config import load_settings
 from ..utils.validators import validate_market_index
-from ..utils.network import get_direct_session, retry_request, RetryableRequestException
+from .tencent import TencentCollector, tencent_to_market_index
 
 logger = logging.getLogger(__name__)
 
 
 class MarketCollector:
-    """大盘指数采集器"""
+    """大盘指数采集器 - 使用腾讯API"""
 
     def __init__(self):
         self.config = load_settings()
+        self.tencent_collector = TencentCollector()
+        # 指数代码映射 (标准代码 -> 名称)
         self.index_mapping = {
             '000001.SH': '上证指数',
             '399001.SZ': '深证成指',
@@ -25,17 +28,13 @@ class MarketCollector:
             '000688.SH': '科创50',
             '899050.BJ': '北证50'
         }
-        # Use direct session with config proxy settings
-        self.session = get_direct_session(
-            proxy=self.config.proxy,
-        )
 
     def collect(self, trading_date: Optional[str] = None) -> List[MarketIndex]:
         """
         采集大盘指数数据
 
         Args:
-            trading_date: 交易日期，格式 YYYY-MM-DD
+            trading_date: 交易日期，格式 YYYY-MM-DD (腾讯API使用实时数据，此参数暂未使用)
 
         Returns:
             MarketIndex列表
@@ -43,75 +42,48 @@ class MarketCollector:
         indices = []
 
         try:
-            # 直接调用东方财富API获取实时行情
-            url = "https://push2.eastmoney.com/api/qt/clist/get"
-            params = {
-                'pn': '1',
-                'pz': '100',
-                'po': '1',
-                'np': '1',
-                'ut': 'bd1d9ddb04089700cf9c27f6f7426281',
-                'fltt': '2',
-                'invt': '2',
-                'fid': 'f12',
-                'fs': 'm:1+t:1',  # 指数
-                'fields': 'f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f12,f13,f14,f15,f16,f17,f18,f20,f21,f23,f24,f25,f26,f22,f33,f11,f62,f128,f136,f115,f152'
-            }
+            # 使用腾讯API获取指数数据
+            tencent_indices = self.tencent_collector.get_indices()
 
-            # Use retry_request for robust connection handling
-            response = retry_request(
-                url,
-                self.session,
-                params=params,
-                max_retries=5,
-                initial_delay=1.0,
-                max_delay=30.0,
-            )
-            response.raise_for_status()
-            data = response.json()
+            for tencent_idx in tencent_indices:
+                # 转换代码格式: sh000001 -> 000001.SH
+                code = self._convert_code(tencent_idx.code)
+                name = self.index_mapping.get(code, tencent_idx.name)
 
-            if data.get('data') and data['data'].get('list'):
-                df_data = data['data']['list']
+                if code in self.index_mapping:
+                    index = tencent_to_market_index(tencent_idx)
+                    index.code = code
+                    index.name = name
 
-                for code, name in self.index_mapping.items():
-                    try:
-                        # 匹配指数代码
-                        for item in df_data:
-                            if item.get('f12') == code.split('.')[0]:
-                                index = MarketIndex(
-                                    code=code,
-                                    name=name,
-                                    close=float(item.get('f2', 0)),
-                                    change_pct=float(item.get('f3', 0)),
-                                    volume=int(item.get('f6', 0)),
-                                    turnover=float(item.get('f8', 0)) if item.get('f8') else 0.0,
-                                    timestamp=datetime.now()
-                                )
-
-                                # 验证数据
-                                is_valid, error = validate_market_index(index)
-                                if is_valid:
-                                    indices.append(index)
-                                else:
-                                    logger.warning(f"[WARN] Invalid market index {code}: {error}")
-                                break
-                    except (KeyError, IndexError, ValueError) as e:
-                        logger.warning(f"[WARN] Failed to collect index {code}: {e}")
-                        continue
+                    # 验证数据
+                    is_valid, error = validate_market_index(index)
+                    if is_valid:
+                        indices.append(index)
+                    else:
+                        logger.warning(f"[WARN] Invalid market index {code}: {error}")
 
             if indices:
-                logger.info(f"[OK] Successfully collected {len(indices)} market indices")
+                logger.info(f"[OK] Successfully collected {len(indices)} market indices from Tencent API")
             else:
-                logger.warning("[WARN] No market indices collected - API may have returned empty data")
+                logger.warning("[WARN] No market indices collected - Tencent API may have returned empty data")
 
-        except RetryableRequestException as e:
-            logger.error(f"[ERROR] Failed to fetch market indices after retries: {e}")
-            raise RuntimeError(f"Failed to collect market indices after multiple attempts: {e}")
         except Exception as e:
-            logger.error(f"[ERROR] Unexpected error fetching market indices: {e}")
+            logger.error(f"[ERROR] Failed to fetch market indices from Tencent: {e}")
             raise RuntimeError(f"Failed to collect market indices: {e}")
 
         return indices
+
+    def _convert_code(self, tencent_code: str) -> str:
+        """
+        转换腾讯API代码格式为标准格式
+        sh000001 -> 000001.SH
+        sz399001 -> 399001.SZ
+        """
+        if tencent_code.startswith('sh'):
+            return f"{tencent_code[2:]}.SH"
+        elif tencent_code.startswith('sz'):
+            return f"{tencent_code[2:]}.SZ"
+        return tencent_code.upper()
 
     def collect_single(self, code: str) -> Optional[MarketIndex]:
         """
